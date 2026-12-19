@@ -1,0 +1,27 @@
+name: Clean Windows installer test
+
+on:
+  push:
+    branches:
+      - codex/clean-windows-test
+
+permissions:
+  contents: read
+
+jobs:
+  first-download:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    steps:
+      - name: Fetch exact test revision
+        shell: pwsh
+        run: |
+          git init -q
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git fetch -q --depth 1 "https://github.com/$env:GITHUB_REPOSITORY.git" $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git checkout -q --detach FETCH_HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install published beta and download a sample using the desktop UI
+        shell: powershell
+        run: .\tests\clean-windows-test.ps1
