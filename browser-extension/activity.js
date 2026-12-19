@@ -4,7 +4,7 @@ async function render() {
     await languageReady;
     translatePage();
     const clock = new Intl.DateTimeFormat(uiLanguage, { dateStyle: "medium", timeStyle: "medium" });
-    const records = await chrome.storage.local.get(null);
+    const records = await extensionApi.storage.local.get(null);
     const attempts = Object.entries(records).filter(([key]) => key.startsWith("attempt:"))
         .map(([, record]) => record).sort((a, b) => b.time - a.time);
     list.replaceChildren();
@@ -31,5 +31,5 @@ async function render() {
     }
 }
 
-chrome.storage.onChanged.addListener(() => render());
+extensionApi.storage.onChanged.addListener(() => render());
 render();

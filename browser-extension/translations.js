@@ -35,7 +35,7 @@ const turkish = {
     "No HTTP or HTTPS address was found for this item.": "Bu öğe için HTTP veya HTTPS adresi bulunamadı.",
     "Open a YouTube video page.": "Bir YouTube video sayfası aç.",
     "The YouTube session for this tab was not found.": "YouTube sekmesinin oturumu bulunamadı.",
-    "This browser tab has no signed-in YouTube session.": "Bu Brave sekmesinde açık bir YouTube oturumu bulunamadı.",
+    "This browser tab has no signed-in YouTube session.": "Bu tarayıcı sekmesinde açık bir YouTube oturumu bulunamadı.",
     "Video links on the page": "Sayfadaki video bağlantıları",
     "Open a web page to collect links.": "Bağlantıları toplamak için bir web sayfası aç.",
     "No video links were found on this page.": "Bu sayfada video bağlantısı bulunamadı.",

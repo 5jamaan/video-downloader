@@ -15,7 +15,7 @@ $catalog = Join-Path $root 'locales\tr.json'
 if ($LASTEXITCODE) { throw 'Desktop smoke test compilation failed.' }
 & $exe
 if ($LASTEXITCODE) { throw 'Desktop smoke test failed.' }
-foreach ($file in (Get-ChildItem (Join-Path $root 'brave-eklentisi') -Filter '*.js')) {
+foreach ($file in (Get-ChildItem (Join-Path $root 'browser-extension') -Filter '*.js')) {
     & node.exe --check $file.FullName
     if ($LASTEXITCODE) { throw "Extension syntax check failed: $($file.Name)" }
 }

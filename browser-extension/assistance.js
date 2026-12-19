@@ -12,9 +12,9 @@ let assistSavedTabs = Promise.resolve();
 function prepareAssistClient() {
     if (!assistClientPromise) {
         assistClientPromise = (async () => {
-            const stored = await chrome.storage.local.get(assistClientKey);
+            const stored = await extensionApi.storage.local.get(assistClientKey);
             const id = stored[assistClientKey] || crypto.randomUUID();
-            if (!stored[assistClientKey]) await chrome.storage.local.set({ [assistClientKey]: id });
+            if (!stored[assistClientKey]) await extensionApi.storage.local.set({ [assistClientKey]: id });
             connectAssistance(id);
             return id;
         })().catch(error => {
@@ -29,7 +29,7 @@ function connectAssistance(client) {
     if (assistPort) return;
     clearTimeout(assistWakeup);
     try {
-        const port = chrome.runtime.connectNative(nativeHost);
+        const port = extensionApi.runtime.connectNative(nativeHost);
         let misses = 0;
         assistPort = port;
         const poll = () => {
@@ -66,7 +66,7 @@ function connectAssistance(client) {
 function rememberAssistTabs() {
     const snapshot = Array.from(assistTabs.entries());
     assistSavedTabs = assistSavedTabs.catch(() => {})
-        .then(() => chrome.storage.session.set({ [assistTabsKey]: snapshot })).catch(() => {});
+        .then(() => extensionApi.storage.session.set({ [assistTabsKey]: snapshot })).catch(() => {});
     return assistSavedTabs;
 }
 
@@ -78,11 +78,11 @@ function sameAssistPage(url, page) {
 
 async function closeAssistTab(tabId, page) {
     try {
-        const tab = await chrome.tabs.get(tabId);
+        const tab = await extensionApi.tabs.get(tabId);
         const url = tab.pendingUrl || tab.url;
-        const access = chrome.runtime.getURL("assist-access.html");
+        const access = extensionApi.runtime.getURL("assist-access.html");
         if (!url || url === "about:blank" || url.startsWith(access + "#") || sameAssistPage(url, page))
-            await chrome.tabs.remove(tabId);
+            await extensionApi.tabs.remove(tabId);
     } catch { }
 }
 
@@ -147,8 +147,8 @@ function assistOrigins(page) {
 
 async function focusAssistTab(tabId) {
     try {
-        const tab = await chrome.tabs.update(tabId, { active: true });
-        await chrome.windows.update(tab.windowId, { focused: true });
+        const tab = await extensionApi.tabs.update(tabId, { active: true });
+        await extensionApi.windows.update(tab.windowId, { focused: true });
     } catch { }
 }
 
@@ -157,11 +157,11 @@ async function makeAssistTab(job, url, active) {
     const options = { url, active };
     if (Number.isInteger(assistWindowId)) options.windowId = assistWindowId;
     let tab;
-    try { tab = await chrome.tabs.create(options); }
+    try { tab = await extensionApi.tabs.create(options); }
     catch {
         if (options.windowId === undefined || job.closed) return false;
         delete options.windowId;
-        tab = await chrome.tabs.create(options);
+        tab = await extensionApi.tabs.create(options);
     }
     if (job.closed) {
         await closeAssistTab(tab.id, job.url);
@@ -170,7 +170,7 @@ async function makeAssistTab(job, url, active) {
     job.tabId = tab.id;
     assistTabs.set(tab.id, job.url);
     await rememberAssistTabs();
-    if (!active) await chrome.tabs.update(tab.id, { muted: true }).catch(() => {});
+    if (!active) await extensionApi.tabs.update(tab.id, { muted: true }).catch(() => {});
     if (job.focus > 0) await focusAssistTab(tab.id);
     return true;
 }
@@ -178,7 +178,7 @@ async function makeAssistTab(job, url, active) {
 async function submissionFromTab(job) {
     const target = { tabId: job.tabId };
     if (abyssPage(job.url)) {
-        const frames = await chrome.scripting.executeScript({ target: { ...target, allFrames: true },
+        const frames = await extensionApi.scripting.executeScript({ target: { ...target, allFrames: true },
             world: "MAIN", func: findAbyssSource }).catch(() => []);
         const frame = frames.find(item => abyssPlayer(item.result?.page) && webUrl(item.result?.url));
         if (frame) {
@@ -187,8 +187,8 @@ async function submissionFromTab(job) {
             return { url: source.url, referer: safeReferrer(source.url, source.page) };
         }
     }
-    const outputs = await chrome.scripting.executeScript({ target: { ...target, allFrames: true }, func: inspectPage })
-        .catch(() => chrome.scripting.executeScript({ target, func: inspectPage }).catch(() => []));
+    const outputs = await extensionApi.scripting.executeScript({ target: { ...target, allFrames: true }, func: inspectPage })
+        .catch(() => extensionApi.scripting.executeScript({ target, func: inspectPage }).catch(() => []));
     const candidates = new Map();
     for (const { result } of outputs) {
         for (const source of result?.sources || []) {
@@ -215,14 +215,14 @@ async function relayAssistedJob(job, frame) {
 }
 
 async function runAssist(job) {
-    const permitted = await chrome.permissions.contains({ origins: assistOrigins(job.url) });
+    const permitted = await extensionApi.permissions.contains({ origins: assistOrigins(job.url) });
     if (job.closed) return;
     if (!permitted) {
         if (job.focus === 0) {
             await reportAssist(job, "permission");
             return;
         }
-        const access = chrome.runtime.getURL("assist-access.html") + "#" + job.id;
+        const access = extensionApi.runtime.getURL("assist-access.html") + "#" + job.id;
         job.tabCreation = makeAssistTab(job, access, true);
         if (!await job.tabCreation) await reportAssist(job, "closed");
         else job.accessDeadline = setTimeout(() => reportAssist(job, "permission"), 5 * 60 * 1000);
@@ -240,7 +240,7 @@ async function waitForPlayer(job) {
     const started = Date.now();
     let reportedPlay = false;
     while (!job.closed) {
-        const tab = await chrome.tabs.get(job.tabId).catch(() => null);
+        const tab = await extensionApi.tabs.get(job.tabId).catch(() => null);
         if (!tab) {
             await reportAssist(job, "closed");
             return;
@@ -270,30 +270,30 @@ async function waitForPlayer(job) {
 
 async function handleAssistAccess(message, sender) {
     const job = assistJobs.get(message.id);
-    const access = chrome.runtime.getURL("assist-access.html");
+    const access = extensionApi.runtime.getURL("assist-access.html");
     if (!job || job.closed || job.tabId !== sender.tab?.id || sender.url?.split("#")[0] !== access)
         return null;
     const origins = assistOrigins(job.url);
     if (message.action === "describe")
         return { origins, host: webUrl(job.url).hostname };
-    if (message.action !== "granted" || job.accessAccepted || !await chrome.permissions.contains({ origins }))
+    if (message.action !== "granted" || job.accessAccepted || !await extensionApi.permissions.contains({ origins }))
         return null;
     job.accessAccepted = true;
     clearTimeout(job.accessDeadline);
     await sendToDesktop(assistRequest(job, "access"));
     if (job.closed) return null;
-    await chrome.tabs.update(job.tabId, { url: job.url });
+    await extensionApi.tabs.update(job.tabId, { url: job.url });
     waitForPlayer(job).catch(() => reportAssist(job, "closed"));
     return { ok: true };
 }
 
-chrome.runtime.onMessage.addListener((message, sender, reply) => {
+extensionApi.runtime.onMessage.addListener((message, sender, reply) => {
     if (message?.type !== "assist-access") return;
     handleAssistAccess(message, sender).then(reply, () => reply(null));
     return true;
 });
 
-chrome.tabs.onRemoved.addListener(tabId => {
+extensionApi.tabs.onRemoved.addListener(tabId => {
     if (!assistTabs.delete(tabId)) return;
     rememberAssistTabs();
     const job = Array.from(assistJobs.values()).find(item => item.tabId === tabId);
@@ -304,9 +304,9 @@ chrome.tabs.onRemoved.addListener(tabId => {
 });
 
 (async () => {
-    const abandoned = (await chrome.storage.session.get(assistTabsKey))[assistTabsKey] || [];
+    const abandoned = (await extensionApi.storage.session.get(assistTabsKey))[assistTabsKey] || [];
     await Promise.all(abandoned.map(([tabId, page]) => closeAssistTab(tabId, page)));
     await rememberAssistTabs();
-    const stored = await chrome.storage.local.get(assistClientKey);
+    const stored = await extensionApi.storage.local.get(assistClientKey);
     if (stored[assistClientKey]) await prepareAssistClient();
 })().catch(() => {});

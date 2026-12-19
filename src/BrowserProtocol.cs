@@ -82,6 +82,7 @@ namespace VideoIndirici
     internal static class BrowserProtocol
     {
         internal const int MaxBatchItems = 100;
+        internal const string FirefoxExtensionId = "video-downloader@5jamaan.github.io";
         private const int MaxFrameBytes = 256 * 1024;
         public static readonly string Name = PipeName();
 

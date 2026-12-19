@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace VideoIndirici
@@ -25,8 +26,18 @@ namespace VideoIndirici
                 Assert(reply.ok && reply.messageEn == "The browser is connected to Video Downloader." &&
                     reply.messageTr == "Tarayıcı Video İndirici’ye bağlı.", "browser replies in both languages");
             }
-            Assert(BrowserSetup.Supported.Length == 3 && BrowserSetup.Supported.Select(item => item.RegistryRoot).Distinct().Count() == 3,
+            Assert(BrowserSetup.Supported.Length == 4 && BrowserSetup.Supported.Select(item => item.RegistryRoot).Distinct().Count() == 4 &&
+                BrowserSetup.Supported.First().Name == "Google Chrome",
                 "distinct native messaging registrations");
+            var firefox = BrowserSetup.Supported.Single(item => item.IsFirefox);
+            var serializer = new JavaScriptSerializer();
+            var firefoxHost = serializer.DeserializeObject(BrowserSetup.NativeManifest(firefox, "bridge.exe"))
+                as System.Collections.Generic.Dictionary<string, object>;
+            var chromiumHost = serializer.DeserializeObject(BrowserSetup.NativeManifest(BrowserSetup.Supported[0], "bridge.exe"))
+                as System.Collections.Generic.Dictionary<string, object>;
+            Assert(firefox.RegistryRoot == @"Software\Mozilla" && firefoxHost.ContainsKey("allowed_extensions") &&
+                !firefoxHost.ContainsKey("allowed_origins") && (string)((object[])firefoxHost["allowed_extensions"])[0] == BrowserProtocol.FirefoxExtensionId &&
+                chromiumHost.ContainsKey("allowed_origins") && !chromiumHost.ContainsKey("allowed_extensions"), "native messaging allowlists");
             Assert(!MainForm.RedactDiagnostics("GET https://private.test/video?token=hidden").Contains("hidden"), "diagnostic URL redaction");
             Application.EnableVisualStyles();
             using (var app = new MainForm(path))
@@ -53,7 +64,7 @@ namespace VideoIndirici
                     Address = address, Identity = address, Title = i.ToString(), State = State.BrowserPending, AssistClient = client,
                     AssistAllowed = true, Options = new DownloadOptions { Folder = AppDomain.CurrentDomain.BaseDirectory },
                     Sources = new[] { new BrowserSource { url = address } }
-                }, "Brave sırası bekleniyor");
+                }, "Tarayıcı sırası bekleniyor");
             }
             MoveQueueJob(jobs[4], 0, 0);
             Smoke.Assert(QueueStorage.Load(queuePath).Jobs.First().Title == "4", "priority persists");

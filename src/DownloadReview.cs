@@ -90,7 +90,7 @@ namespace VideoIndirici
                     job.WorkKey = Guid.NewGuid().ToString("N").Substring(0, 20).ToUpperInvariant();
                 job.Options.Folder = item.Folder;
                 job.Options.FileName = item.FileName;
-                job.AssistAllowed = item.UseBrave;
+                job.AssistAllowed = item.UseBrowser;
                 job.State = State.Waiting;
             }
             foreach (Job job in rejected)
@@ -138,7 +138,7 @@ namespace VideoIndirici
             public string SuggestedName;
             public string Folder;
             public string FileName;
-            public bool UseBrave;
+            public bool UseBrowser;
             public bool Probing = true;
             public DownloadPreview Preview;
         }
@@ -161,7 +161,7 @@ namespace VideoIndirici
             private readonly Label message = Caption("", Warning, 10);
             private readonly Button start = ActionButton(Ui.T("Approve and start"), true);
             private readonly Button commonFolder = ActionButton(Ui.T("Folder for entire list…"));
-            private readonly CheckBox useBrave = new CheckBox {
+            private readonly CheckBox useBrowser = new CheckBox {
                 Text = Ui.T("Use the browser when needed"), ForeColor = Ink, Dock = DockStyle.Fill, Margin = Padding.Empty
             };
             private readonly TextBox singleName;
@@ -235,9 +235,9 @@ namespace VideoIndirici
                 layout.Controls.Add(message, 0, 4);
                 if (pending.Any(job => job.AssistClient != null))
                 {
-                    useBrave.Checked = pending.Any(job => job.AssistAllowed);
+                    useBrowser.Checked = pending.Any(job => job.AssistAllowed);
                     layout.RowStyles[5].Height = 29;
-                    layout.Controls.Add(useBrave, 0, 5);
+                    layout.Controls.Add(useBrowser, 0, 5);
                 }
 
                 var buttons = Grid(5, 40);
@@ -538,7 +538,7 @@ namespace VideoIndirici
                     bool resolvedSingleName = item.Preview != null && item.Preview.Entries == null &&
                         item.Preview.Title == item.SuggestedName;
                     item.FileName = name != item.SuggestedName || resolvedSingleName ? Downloader.SafeFileName(name) : null;
-                    item.UseBrave = item.Job.AssistClient != null && useBrave.Checked;
+                    item.UseBrowser = item.Job.AssistClient != null && useBrowser.Checked;
                 }
                 int duplicates = selected.Count(item => item.Job.State == State.Approval);
                 if (duplicates > 0 && MessageBox.Show(this,

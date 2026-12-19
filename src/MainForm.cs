@@ -38,6 +38,7 @@ namespace VideoIndirici
                 {
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
+                    BrowserSetup.UpgradeLegacyConnections(AppDomain.CurrentDomain.BaseDirectory);
                     string path = DownloadPreferences.DefaultPath();
                     Ui.Language = DownloadPreferences.Load(path).Language == "tr" ? "tr" : "en";
                     using (var app = new MainForm(path))

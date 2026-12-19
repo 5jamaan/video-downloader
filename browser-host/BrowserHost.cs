@@ -1,13 +1,19 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace VideoIndirici
 {
     internal static class BrowserHost
     {
-        private static void Main()
+        private static bool launchedByFirefox;
+
+        private static void Main(string[] args)
         {
+            launchedByFirefox = Array.IndexOf(args, BrowserProtocol.FirefoxExtensionId) >= 0;
             BrowserReply reply;
             Stream input = Console.OpenStandardInput();
             Stream output = Console.OpenStandardOutput();
@@ -68,11 +74,53 @@ namespace VideoIndirici
             string app = Path.Combine(directory, "VideoIndirici.exe");
             if (!File.Exists(app))
                 return BrowserReply.Error(Ui.T("VideoIndirici.exe was not found. Run browser setup again."));
-            using (Process.Start(new ProcessStartInfo {
-                FileName = app, Arguments = "--browser-start", WorkingDirectory = directory, UseShellExecute = false
-            })) { }
+            if (launchedByFirefox)
+                StartFromFirefox(app, directory);
+            else
+                using (Process.Start(new ProcessStartInfo {
+                    FileName = app, Arguments = "--browser-start", WorkingDirectory = directory, UseShellExecute = false
+                })) { }
             return BrowserProtocol.Send(request, 7000) ??
                 BrowserReply.Error(Ui.T("Video Downloader did not open. Open the app and try again."));
         }
+
+        private static void StartFromFirefox(string app, string directory)
+        {
+            // Firefox ends its native host's job when the message connection closes.
+            const uint createBreakawayFromJob = 0x01000000;
+            var arguments = new StringBuilder("\"" + app + "\" --browser-start");
+            var startup = new StartupInfo { Size = Marshal.SizeOf(typeof(StartupInfo)) };
+            ProcessInformation process;
+            if (!CreateProcess(app, arguments, IntPtr.Zero, IntPtr.Zero, false, createBreakawayFromJob,
+                IntPtr.Zero, directory, ref startup, out process))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            CloseHandle(process.Thread);
+            CloseHandle(process.Process);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct StartupInfo
+        {
+            public int Size;
+            public IntPtr Reserved, Desktop, Title;
+            public int X, Y, XSize, YSize, XCountChars, YCountChars, FillAttribute, Flags;
+            public short ShowWindow, ReservedSize;
+            public IntPtr ReservedData, StdInput, StdOutput, StdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ProcessInformation
+        {
+            public IntPtr Process, Thread;
+            public int ProcessId, ThreadId;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CreateProcess(string app, StringBuilder arguments, IntPtr processAttributes,
+            IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string directory,
+            ref StartupInfo startup, out ProcessInformation process);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
     }
 }

@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-$extension = Join-Path $PSScriptRoot 'brave-eklentisi'
+$extension = Join-Path $PSScriptRoot 'browser-extension'
 $version = (Get-Content -Raw -LiteralPath (Join-Path $extension 'manifest.json') | ConvertFrom-Json).version
 $stem = "VideoDownloader-$version"
 $stage = Join-Path $out ($stem + '-portable')
@@ -24,8 +24,8 @@ Compress-Archive -LiteralPath $stage -DestinationPath (Join-Path $out ($stem + '
 
 $source = Join-Path $out ($stem + '-source')
 New-Item -ItemType Directory -Path $source | Out-Null
-$sourceItems = 'src', 'browser-host', 'brave-eklentisi', 'assets', 'locales', 'installer', 'tests',
-    'CONTRIBUTING.md', 'derle.ps1', 'brave-kur.ps1', 'motoru-guncelle.ps1', 'package-local.ps1', '.gitignore'
+$sourceItems = 'src', 'browser-host', 'browser-extension', 'assets', 'locales', 'installer', 'tests',
+    'CONTRIBUTING.md', 'derle.ps1', 'browser-setup.ps1', 'motoru-guncelle.ps1', 'package-local.ps1', '.gitignore'
 foreach ($item in $sourceItems + $docs) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $source -Recurse
 }

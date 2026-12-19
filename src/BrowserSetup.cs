@@ -11,7 +11,8 @@ namespace VideoIndirici
 {
     internal sealed class BrowserSetup
     {
-        internal const string Host = "com.videoindirici.brave";
+        internal const string Host = "com.videoindirici.desktop";
+        private const string LegacyHost = "com.videoindirici.brave";
         internal const string ExtensionOrigin = "chrome-extension://odejacbcicodpmmacnbimpkmlhheofoe/";
 
         internal sealed class Browser
@@ -21,23 +22,26 @@ namespace VideoIndirici
             public readonly string ProgId;
             public readonly string Executable;
             public readonly string ExtensionsPage;
+            public readonly bool IsFirefox;
 
-            public Browser(string name, string registryRoot, string progId, string executable, string extensionsPage)
+            public Browser(string name, string registryRoot, string progId, string executable, string extensionsPage, bool isFirefox = false)
             {
                 Name = name;
                 RegistryRoot = registryRoot;
                 ProgId = progId;
                 Executable = executable;
                 ExtensionsPage = extensionsPage;
+                IsFirefox = isFirefox;
             }
 
             public override string ToString() { return Name; }
         }
 
         internal static readonly Browser[] Supported = {
-            new Browser("Brave", @"Software\BraveSoftware\Brave-Browser", "Brave", @"BraveSoftware\Brave-Browser\Application\brave.exe", "brave://extensions"),
             new Browser("Google Chrome", @"Software\Google\Chrome", "Chrome", @"Google\Chrome\Application\chrome.exe", "chrome://extensions"),
-            new Browser("Microsoft Edge", @"Software\Microsoft\Edge", "MSEdge", @"Microsoft\Edge\Application\msedge.exe", "edge://extensions")
+            new Browser("Mozilla Firefox", @"Software\Mozilla", "Firefox", @"Mozilla Firefox\firefox.exe", "about:debugging#/runtime/this-firefox", true),
+            new Browser("Microsoft Edge", @"Software\Microsoft\Edge", "MSEdge", @"Microsoft\Edge\Application\msedge.exe", "edge://extensions"),
+            new Browser("Brave", @"Software\BraveSoftware\Brave-Browser", "Brave", @"BraveSoftware\Brave-Browser\Application\brave.exe", "brave://extensions")
         };
 
         internal static Browser DefaultBrowser()
@@ -72,15 +76,13 @@ namespace VideoIndirici
             string bridge = Path.Combine(appFolder, "VideoIndirici.Tarayici.exe");
             if (!File.Exists(bridge))
                 throw new FileNotFoundException(Ui.T("The browser bridge was not found. Reinstall Video Downloader."));
-            string manifest = Path.Combine(appFolder, Host + ".json");
+            string manifestFolder = browser.IsFirefox ? Path.Combine(appFolder, "firefox-native") : appFolder;
+            Directory.CreateDirectory(manifestFolder);
+            string manifest = Path.Combine(manifestFolder, Host + ".json");
             string temporary = manifest + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                string json = new JavaScriptSerializer().Serialize(new {
-                    name = Host, description = "Video Downloader", path = bridge,
-                    type = "stdio", allowed_origins = new[] { ExtensionOrigin }
-                });
-                File.WriteAllText(temporary, json, new UTF8Encoding(false));
+                File.WriteAllText(temporary, NativeManifest(browser, bridge), new UTF8Encoding(false));
                 if (File.Exists(manifest))
                     File.Replace(temporary, manifest, null);
                 else
@@ -89,6 +91,46 @@ namespace VideoIndirici
                     key.SetValue("", manifest);
             }
             finally { File.Delete(temporary); }
+        }
+
+        internal static string NativeManifest(Browser browser, string bridge)
+        {
+            var manifest = new System.Collections.Generic.Dictionary<string, object> {
+                { "name", Host }, { "description", "Video Downloader" }, { "path", bridge }, { "type", "stdio" }
+            };
+            if (browser.IsFirefox)
+                manifest.Add("allowed_extensions", new[] { BrowserProtocol.FirefoxExtensionId });
+            else
+                manifest.Add("allowed_origins", new[] { ExtensionOrigin });
+            return new JavaScriptSerializer().Serialize(manifest);
+        }
+
+        internal static void UpgradeLegacyConnections(string appFolder)
+        {
+            string legacyManifest = Path.Combine(appFolder, LegacyHost + ".json");
+            if (!File.Exists(legacyManifest))
+                return;
+            foreach (var browser in Supported.Where(item => !item.IsFirefox))
+            {
+                string root = browser.RegistryRoot + @"\NativeMessagingHosts\";
+                try
+                {
+                    using (var current = Registry.CurrentUser.OpenSubKey(root + Host))
+                    using (var old = Registry.CurrentUser.OpenSubKey(root + LegacyHost))
+                    {
+                        if ((current == null || String.IsNullOrEmpty(current.GetValue(null) as string)) &&
+                            old != null && String.Equals(old.GetValue(null) as string,
+                            legacyManifest, StringComparison.OrdinalIgnoreCase))
+                            Connect(browser, appFolder);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException))
+                        throw;
+                    Trace.WriteLine("Browser registration: " + ex.Message);
+                }
+            }
         }
     }
 
@@ -116,10 +158,10 @@ namespace VideoIndirici
                 browser.Items.AddRange(installed);
                 browser.SelectedIndex = installed.Contains(suggested) ? Array.IndexOf(installed, suggested) : installed.Length > 0 ? 0 : -1;
                 layout.Controls.Add(browser, 0, 1);
-                var guidance = Caption(Ui.T("Open the extensions page and load the included extension folder. Use the test in the extension settings to verify the connection."), Muted, 10);
+                var guidance = Caption("", Muted, 10);
                 guidance.AutoEllipsis = false;
                 layout.Controls.Add(guidance, 0, 2);
-                var message = Caption(installed.Length == 0 ? Ui.T("Install Brave, Chrome, or Edge to connect a browser.") : "", Warning, 10);
+                var message = Caption(installed.Length == 0 ? Ui.T("Install Chrome, Firefox, Edge, or Brave to connect a browser.") : "", Warning, 10);
                 message.AutoEllipsis = false;
                 layout.Controls.Add(message, 0, 3);
                 var connect = ActionButton(Ui.T("Connect browser and open extensions"), true);
@@ -128,8 +170,16 @@ namespace VideoIndirici
                 string root = AppDomain.CurrentDomain.BaseDirectory;
                 string extension = Path.Combine(root, "browser-extension");
                 if (!Directory.Exists(extension))
-                    extension = Path.GetFullPath(Path.Combine(root, "..", "brave-eklentisi"));
+                    extension = Path.GetFullPath(Path.Combine(root, "..", "browser-extension"));
                 openFolder.Enabled = Directory.Exists(extension);
+                Action showInstructions = () => {
+                    var selected = browser.SelectedItem as BrowserSetup.Browser;
+                    guidance.Text = selected != null && selected.IsFirefox
+                        ? Ui.T("In Firefox, select Load Temporary Add-on and open manifest.json. Then test the connection in the extension settings.")
+                        : Ui.T("Open the extensions page and load the included extension folder. Use the test in the extension settings to verify the connection.");
+                };
+                browser.SelectedIndexChanged += (sender, e) => showInstructions();
+                showInstructions();
                 connect.Click += (sender, e) =>
                 {
                     var selected = (BrowserSetup.Browser)browser.SelectedItem;

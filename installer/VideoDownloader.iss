@@ -37,22 +37,32 @@ Name: "{autoprograms}\Video Downloader"; Filename: "{app}\VideoIndirici.exe"
 Filename: "{app}\VideoIndirici.exe"; Description: "{cm:LaunchProgram,Video Downloader}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-procedure RemoveBrowserRegistration(const Root: String);
+procedure RemoveBrowserRegistration(const Root, Host, Manifest: String);
 var
   Key, Current, LocalManifest: String;
 begin
-  Key := Root + '\NativeMessagingHosts\com.videoindirici.brave';
-  LocalManifest := ExpandConstant('{app}\com.videoindirici.brave.json');
+  Key := Root + '\NativeMessagingHosts\' + Host;
+  LocalManifest := ExpandConstant('{app}\' + Manifest);
   if RegQueryStringValue(HKCU, Key, '', Current) and (CompareText(Current, LocalManifest) = 0) then
     RegDeleteValue(HKCU, Key, '');
+end;
+
+procedure RemoveChromiumRegistrations(const Root: String);
+begin
+  RemoveBrowserRegistration(Root, 'com.videoindirici.desktop', 'com.videoindirici.desktop.json');
+  RemoveBrowserRegistration(Root, 'com.videoindirici.brave', 'com.videoindirici.brave.json');
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
   if Step = usUninstall then begin
-    RemoveBrowserRegistration('Software\BraveSoftware\Brave-Browser');
-    RemoveBrowserRegistration('Software\Google\Chrome');
-    RemoveBrowserRegistration('Software\Microsoft\Edge');
+    RemoveChromiumRegistrations('Software\Google\Chrome');
+    RemoveBrowserRegistration('Software\Mozilla', 'com.videoindirici.desktop', 'firefox-native\com.videoindirici.desktop.json');
+    RemoveChromiumRegistrations('Software\Microsoft\Edge');
+    RemoveChromiumRegistrations('Software\BraveSoftware\Brave-Browser');
+    DeleteFile(ExpandConstant('{app}\com.videoindirici.desktop.json'));
+    DeleteFile(ExpandConstant('{app}\firefox-native\com.videoindirici.desktop.json'));
+    RemoveDir(ExpandConstant('{app}\firefox-native'));
     DeleteFile(ExpandConstant('{app}\com.videoindirici.brave.json'));
   end;
 end;

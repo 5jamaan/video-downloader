@@ -1,4 +1,6 @@
-importScripts("translations.js", "language.js");
+if (typeof importScripts === "function") {
+    importScripts("platform.js", "translations.js", "language.js");
+}
 
 const downloadMenu = "video-indirici-download";
 const sessionMenu = "video-indirici-youtube-session";
@@ -7,7 +9,6 @@ const abyssToolbarMenu = "video-indirici-abyss-toolbar";
 const activityMenu = "video-indirici-activity";
 const settingsMenu = "video-indirici-settings";
 const batchMenu = "video-indirici-page-videos";
-const nativeHost = "com.videoindirici.brave";
 const youtubeOrigin = "https://*.youtube.com/*";
 const youtubeAccess = { permissions: ["cookies"], origins: [youtubeOrigin] };
 const abyssAccess = { origins: ["https://*.abyssplayer.com/*"] };
@@ -22,43 +23,43 @@ let abyssOperations = 0;
 
 async function configureMenus() {
     await languageReady;
-    await chrome.contextMenus.removeAll();
-    chrome.contextMenus.create({
+    await extensionMenus.removeAll();
+    extensionMenus.create({
         id: batchMenu,
         title: tr("Collect video links on this page"),
         contexts: ["page", "link", "video", "action"],
         documentUrlPatterns: ["https://*/*", "http://*/*"]
     });
-    chrome.contextMenus.create({
+    extensionMenus.create({
         id: downloadMenu,
         title: tr("Download with Video Downloader"),
         contexts: ["video", "link", "page"],
         documentUrlPatterns: ["https://*/*", "http://*/*"]
     });
-    chrome.contextMenus.create({
+    extensionMenus.create({
         id: sessionMenu,
         title: tr("Download with YouTube session"),
         contexts: ["video", "page"],
         documentUrlPatterns: youtubePages
     });
-    chrome.contextMenus.create({
+    extensionMenus.create({
         id: abyssMenu,
         title: tr("Download Abyss stream"),
         contexts: ["video", "page"],
         documentUrlPatterns: abyssAccess.origins
     });
-    chrome.contextMenus.create({
+    extensionMenus.create({
         id: abyssToolbarMenu,
         title: tr("Download Abyss stream in this tab"),
         contexts: ["action"]
     });
-    chrome.contextMenus.create({ id: activityMenu, title: tr("Submission history"), contexts: ["action"] });
-    chrome.contextMenus.create({ id: settingsMenu, title: tr("Settings"), contexts: ["action"] });
-    await chrome.action.setTitle({ title: actionTitle() });
+    extensionMenus.create({ id: activityMenu, title: tr("Submission history"), contexts: ["action"] });
+    extensionMenus.create({ id: settingsMenu, title: tr("Settings"), contexts: ["action"] });
+    await extensionApi.action.setTitle({ title: actionTitle() });
 }
 
-chrome.runtime.onInstalled.addListener(configureMenus);
-chrome.storage.onChanged.addListener((changes, area) => {
+extensionApi.runtime.onInstalled.addListener(configureMenus);
+extensionApi.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes[languageKey]) configureMenus();
 });
 
@@ -157,7 +158,7 @@ async function pageSources(info, tab) {
         let found;
         if (Number.isInteger(tab?.id)) {
             try {
-                const result = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: inspectPage });
+                const result = await extensionApi.scripting.executeScript({ target: { tabId: tab.id }, func: inspectPage });
                 found = result[0]?.result;
             } catch {
                 // The page can have navigated or be a protected browser document.
@@ -179,9 +180,9 @@ async function showResult(tabId, status, message) {
     const badge = { pending: "…", queued: "…", started: "✓", approval: "?", review: "?", error: "!" };
     const color = { pending: "#49566A", queued: "#385979", started: "#216850", approval: "#8D5B20", review: "#8D5B20", error: "#A33A2F" };
     await Promise.all([
-        chrome.action.setBadgeText({ ...target, text: badge[status] }),
-        chrome.action.setBadgeBackgroundColor({ ...target, color: color[status] }),
-        chrome.action.setTitle({ ...target, title: message ? tr("Video Downloader · ") + message : actionTitle() })
+        extensionApi.action.setBadgeText({ ...target, text: badge[status] }),
+        extensionApi.action.setBadgeBackgroundColor({ ...target, color: color[status] }),
+        extensionApi.action.setTitle({ ...target, title: message ? tr("Video Downloader · ") + message : actionTitle() })
     ]);
 }
 
@@ -200,7 +201,7 @@ function beginAttempt(info, tab, labelOverride) {
         .filter(Boolean).join(" · ").slice(0, 170) : tr("Video link");
     const attempt = { id: crypto.randomUUID(), time: Date.now(), title: labelOverride || title || label,
         suggestedTitle: title, status: "pending", message: tr("Sending to Video Downloader…") };
-    attempt.writing = chrome.storage.local.set({ ["attempt:" + attempt.id]: {
+    attempt.writing = extensionApi.storage.local.set({ ["attempt:" + attempt.id]: {
         id: attempt.id, time: attempt.time, title: attempt.title, status: attempt.status, message: attempt.message
     } }).catch(() => {});
     showResult(tab?.id, attempt.status, attempt.message).catch(() => {});
@@ -215,18 +216,18 @@ async function finishAttempt(attempt, tab, reply) {
         message: reply?.message || tr("The app did not respond. Check the download queue.") };
     await attempt.writing;
     await Promise.allSettled([
-        chrome.storage.local.set({ ["attempt:" + attempt.id]: result }),
+        extensionApi.storage.local.set({ ["attempt:" + attempt.id]: result }),
         showResult(tab?.id, status, result.message),
-        status === "started" ? Promise.resolve() : chrome.notifications.create(attempt.id, {
+        status === "started" ? Promise.resolve() : extensionApi.notifications.create(attempt.id, {
             type: "basic", iconUrl: "icon.png", title: tr("Video Downloader · ") + attempt.title,
             message: result.message
         })
     ]);
     try {
-        const values = await chrome.storage.local.get(null);
+        const values = await extensionApi.storage.local.get(null);
         const old = Object.keys(values).filter(key => key.startsWith("attempt:"))
             .sort((a, b) => values[b].time - values[a].time).slice(60);
-        if (old.length) await chrome.storage.local.remove(old);
+        if (old.length) await extensionApi.storage.local.remove(old);
     } catch { }
 }
 
@@ -235,7 +236,7 @@ async function sendToDesktop(request) {
         let timeout;
         try {
             const reply = await Promise.race([
-                chrome.runtime.sendNativeMessage(nativeHost, request),
+                extensionApi.runtime.sendNativeMessage(nativeHost, request),
                 new Promise((_, reject) => {
                     timeout = setTimeout(() => reject(new Error(tr("Desktop connection timed out."))), 15000);
                 })
@@ -252,9 +253,9 @@ function localizeReply(reply) {
     return { ...reply, message: (uiLanguage === "tr" ? reply.messageTr : reply.messageEn) ?? reply.message };
 }
 
-chrome.notifications.onClicked.addListener(async notificationId => {
+extensionApi.notifications.onClicked.addListener(async notificationId => {
     const reply = await sendToDesktop({ activate: true });
-    if (reply?.ok) await chrome.notifications.clear(notificationId);
+    if (reply?.ok) await extensionApi.notifications.clear(notificationId);
 });
 
 async function sendDownload(info, tab, withSession, attempt) {
@@ -268,10 +269,10 @@ async function sendDownload(info, tab, withSession, attempt) {
             const request = { ...source, alternatives, requestId: attempt.id, title: attempt.suggestedTitle };
             if (withSession) {
                 if (!youtubeVideo(request.url)) throw new Error(tr("Open a YouTube video page."));
-                const stores = await chrome.cookies.getAllCookieStores();
+                const stores = await extensionApi.cookies.getAllCookieStores();
                 const store = stores.find(item => item.tabIds.includes(tab.id));
                 if (!store) throw new Error(tr("The YouTube session for this tab was not found."));
-                const cookies = await chrome.cookies.getAll({ domain: "youtube.com", storeId: store.id });
+                const cookies = await extensionApi.cookies.getAll({ domain: "youtube.com", storeId: store.id });
                 if (!cookies.some(cookie => /^(?:SID|SAPISID|__Secure-[13]PSID)$/.test(cookie.name))) {
                     throw new Error(tr("This browser tab has no signed-in YouTube session."));
                 }
@@ -370,7 +371,7 @@ async function sendPageVideos(info, tab) {
         if (!page || !Number.isInteger(tab?.id)) throw new Error(tr("Open a web page to collect links."));
         const target = { tabId: tab.id };
         if (Number.isInteger(info.frameId)) target.frameIds = [info.frameId];
-        const [scan] = await chrome.scripting.executeScript({ target, func: inspectVideoLinks });
+        const [scan] = await extensionApi.scripting.executeScript({ target, func: inspectVideoLinks });
         if (!scan?.result?.items.length) throw new Error(tr("No video links were found on this page."));
         assistWindowId = tab.windowId;
         const request = { requestId: attempt.id, referer: page.origin + page.pathname, items: [],
@@ -450,13 +451,13 @@ async function startAbyssRelay(info, tab, attempt) {
         abyssOperations--;
         if (abyssOperations === 0) {
             abyssPermission = null;
-            if (await abyssTemporary) await chrome.permissions.remove(abyssAccess);
+            if (await abyssTemporary) await extensionApi.permissions.remove(abyssAccess);
         }
     };
     try {
         if (!abyssPermission) {
-            abyssTemporary = chrome.permissions.contains(abyssAccess).then(granted => !granted);
-            abyssPermission = chrome.permissions.request(abyssAccess);
+            abyssTemporary = extensionApi.permissions.contains(abyssAccess).then(granted => !granted);
+            abyssPermission = extensionApi.permissions.request(abyssAccess);
         }
         if (!await abyssPermission) {
             await finishAttempt(attempt, tab, { message: tr("Access to the Abyss player was not granted.") });
@@ -465,7 +466,7 @@ async function startAbyssRelay(info, tab, attempt) {
         const target = Number.isInteger(info.frameId) && abyssPlayer(info.frameUrl || info.pageUrl)
             ? { tabId: tab.id, frameIds: [info.frameId] }
             : { tabId: tab.id, allFrames: true };
-        const frames = await chrome.scripting.executeScript({ target, world: "MAIN", func: findAbyssSource });
+        const frames = await extensionApi.scripting.executeScript({ target, world: "MAIN", func: findAbyssSource });
         const frame = frames.find(item => abyssPlayer(item.result?.page) && webUrl(item.result?.url));
         if (!frame) {
             await finishAttempt(attempt, tab, { message: tr("Play the Abyss video and try again from the player.") });
@@ -492,10 +493,10 @@ async function startAbyssRelay(info, tab, attempt) {
 }
 
 function openAbyssStream(frame, tabId, request, onReply, onClose) {
-    const port = chrome.runtime.connectNative(nativeHost);
+    const port = extensionApi.runtime.connectNative(nativeHost);
     let acknowledged = false;
     const stopped = removedId => { if (removedId === tabId) port.disconnect(); };
-    chrome.tabs.onRemoved.addListener(stopped);
+    extensionApi.tabs.onRemoved.addListener(stopped);
     const timeout = setTimeout(() => {
         acknowledged = true;
         onReply({ message: tr("The Abyss connection timed out. Check the queue.") });
@@ -503,7 +504,7 @@ function openAbyssStream(frame, tabId, request, onReply, onClose) {
     }, 20000);
     port.onDisconnect.addListener(() => {
         clearTimeout(timeout);
-        chrome.tabs.onRemoved.removeListener(stopped);
+        extensionApi.tabs.onRemoved.removeListener(stopped);
         if (!acknowledged)
             onReply({ message: tr("The desktop app did not confirm the Abyss connection. Check the queue.") });
         onClose();
@@ -518,7 +519,7 @@ function openAbyssStream(frame, tabId, request, onReply, onClose) {
         }
         let result;
         try {
-            const outputs = await chrome.scripting.executeScript({
+            const outputs = await extensionApi.scripting.executeScript({
                 target: { tabId, frameIds: [frame.frameId] },
                 world: "MAIN", func: fetchAbyssMedia,
                 args: [message.fetch, message.range, frame.result.url]
@@ -537,13 +538,13 @@ function openAbyssStream(frame, tabId, request, onReply, onClose) {
     return port;
 }
 
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+extensionMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === settingsMenu) {
-        await chrome.runtime.openOptionsPage();
+        await extensionApi.runtime.openOptionsPage();
         return;
     }
     if (info.menuItemId === activityMenu) {
-        await chrome.tabs.create({ url: chrome.runtime.getURL("activity.html") });
+        await extensionApi.tabs.create({ url: extensionApi.runtime.getURL("activity.html") });
         return;
     }
     if (info.menuItemId === batchMenu) {
@@ -567,13 +568,13 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     try {
         if (!sessionPermission) {
             sessionTemporary = Promise.all([
-                chrome.permissions.contains({ permissions: youtubeAccess.permissions }),
-                chrome.permissions.contains({ origins: youtubeAccess.origins })
+                extensionApi.permissions.contains({ permissions: youtubeAccess.permissions }),
+                extensionApi.permissions.contains({ origins: youtubeAccess.origins })
             ]).then(([cookies, origin]) => ({
                 permissions: cookies ? [] : youtubeAccess.permissions,
                 origins: origin ? [] : youtubeAccess.origins
             }));
-            sessionPermission = chrome.permissions.request(youtubeAccess);
+            sessionPermission = extensionApi.permissions.request(youtubeAccess);
         }
         if (await sessionPermission)
             await sendDownload(info, tab, true, attempt);
@@ -585,12 +586,12 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         if (--sessionOperations === 0) {
             sessionPermission = null;
             const temporary = await sessionTemporary;
-            if (temporary.permissions.length || temporary.origins.length) await chrome.permissions.remove(temporary);
+            if (temporary.permissions.length || temporary.origins.length) await extensionApi.permissions.remove(temporary);
         }
     }
 });
 
-chrome.action.onClicked.addListener(tab => {
+extensionApi.action.onClicked.addListener(tab => {
     if (abyssPage(tab?.url)) return startAbyssRelay({}, tab, beginAttempt({}, tab));
     return sendToolbarDownload(tab);
 });
@@ -598,8 +599,8 @@ chrome.action.onClicked.addListener(tab => {
 async function sendToolbarDownload(tab) {
     await languageReady;
     const currentTab = Number.isInteger(tab?.id) && !tab.url ?
-        await chrome.tabs.get(tab.id).catch(() => tab) : tab;
+        await extensionApi.tabs.get(tab.id).catch(() => tab) : tab;
     return sendDownload({}, currentTab, false, beginAttempt({}, currentTab));
 }
 
-importScripts("assistance.js");
+if (typeof importScripts === "function") importScripts("assistance.js");
