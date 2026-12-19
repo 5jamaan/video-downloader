@@ -22,6 +22,34 @@ function Find-Control {
     $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
 }
 
+function Find-EditableValue {
+    param([System.Windows.Automation.AutomationElement]$Root, [string]$Value)
+    $match = New-Object System.Windows.Automation.PropertyCondition (
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Edit)
+    foreach ($candidate in $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $match)) {
+        $pattern = $null
+        if ($candidate.Current.IsEnabled -and !$candidate.Current.IsOffscreen -and
+            $candidate.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
+            !$pattern.Current.IsReadOnly -and $pattern.Current.Value -eq $Value) {
+            $candidate
+        }
+    }
+}
+
+function Find-ReviewButton {
+    param([System.Windows.Automation.AutomationElement]$Main, [int]$ProcessId)
+    $button = Find-Control $Main 'Approve and start'
+    if ($button) { return $button }
+    $match = New-Object System.Windows.Automation.PropertyCondition (
+        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
+    $desktop = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($window in $desktop.FindAll([System.Windows.Automation.TreeScope]::Children, $match)) {
+        $button = Find-Control $window 'Approve and start'
+        if ($button) { return $button }
+    }
+}
+
 function Set-ControlValue {
     param([System.Windows.Automation.AutomationElement]$Element, [string]$Value)
     $pattern = $Element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
@@ -92,9 +120,17 @@ try {
             [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
         }
     }
-    $folder = Wait-Until 'download folder field is accessible' 20 { Find-Control $main 'Download folder' }
+    $defaultFolder = Join-Path $env:USERPROFILE 'Downloads'
+    $folder = Wait-Until 'download folder field is accessible' 20 {
+        $named = Find-Control $main 'Download folder'
+        if ($named) { $named } else { Find-EditableValue $main $defaultFolder | Select-Object -First 1 }
+    }
     Set-ControlValue $folder $destination
-    Set-ControlValue (Find-Control $main 'Video links') $url
+    $links = Wait-Until 'video links field is accessible' 20 {
+        $named = Find-Control $main 'Video links'
+        if ($named) { $named } else { Find-EditableValue $main '' | Select-Object -First 1 }
+    }
+    Set-ControlValue $links $url
     $review = Wait-Until 'startup tool check enables link review' 840 {
         $control = Find-Control $main 'Review links'
         if ($control -and $control.Current.IsEnabled) { $control }
@@ -113,9 +149,14 @@ try {
     }
 
     Invoke-Button $review
-    $approve = Wait-Until 'review dialog opens' 40 { Find-Control $main 'Approve and start' }
-    $approvedFolder = (Find-Control $main 'Destination folder').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
-    if ($approvedFolder -ne $destination) { throw 'The review screen did not carry over the selected destination.' }
+    $approve = Wait-Until 'review dialog opens' 40 { Find-ReviewButton $main $app.Id }
+    $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($approve)
+    while ($parent -and $parent.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) {
+        $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($parent)
+    }
+    if (!$parent -or !(Find-EditableValue $parent $destination)) {
+        throw 'The review screen did not carry over the selected destination.'
+    }
     Invoke-Button $approve
 
     $queuePath = Join-Path $profileDir 'kuyruk.json'
