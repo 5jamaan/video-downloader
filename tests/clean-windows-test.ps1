@@ -1,5 +1,65 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class WinFormsFields
+{
+    private delegate bool EnumProc(IntPtr window, IntPtr context);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr context);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr ReadMessage(IntPtr window, uint message, IntPtr size, StringBuilder buffer, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr WriteMessage(IntPtr window, uint message, IntPtr unused, string text, uint flags, uint timeout, out IntPtr result);
+
+    private static string Read(IntPtr window)
+    {
+        var buffer = new StringBuilder(4096);
+        IntPtr result;
+        if (ReadMessage(window, 0x000D, (IntPtr)buffer.Capacity, buffer, 2, 2000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("The edit control did not respond to WM_GETTEXT.");
+        return buffer.ToString();
+    }
+
+    public static IntPtr Find(IntPtr parent, string value, bool multiline)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(parent, delegate(IntPtr window, IntPtr context) {
+            if (!IsWindowVisible(window))
+                return true;
+            var name = new StringBuilder(128);
+            GetClassName(window, name, name.Capacity);
+            string className = name.ToString();
+            if (className != "Edit" && !className.StartsWith("WindowsForms10.EDIT.", StringComparison.Ordinal))
+                return true;
+            int style = GetWindowLong(window, -16);
+            if ((style & 0x800) != 0 || ((style & 4) != 0) != multiline || Read(window) != value)
+                return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static void Set(IntPtr window, string value)
+    {
+        IntPtr result;
+        if (WriteMessage(window, 0x000C, IntPtr.Zero, value, 2, 2000, out result) == IntPtr.Zero ||
+            result == IntPtr.Zero || Read(window) != value)
+            throw new InvalidOperationException("The value did not reach the WinForms edit control.");
+    }
+}
+'@
 
 function Wait-Until {
     param([string]$Description, [int]$Seconds, [scriptblock]$Probe)
@@ -22,21 +82,6 @@ function Find-Control {
     $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
 }
 
-function Find-EditableValue {
-    param([System.Windows.Automation.AutomationElement]$Root, [string]$Value)
-    $match = New-Object System.Windows.Automation.PropertyCondition (
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::Edit)
-    foreach ($candidate in $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $match)) {
-        $pattern = $null
-        if ($candidate.Current.IsEnabled -and !$candidate.Current.IsOffscreen -and
-            $candidate.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
-            !$pattern.Current.IsReadOnly -and $pattern.Current.Value -eq $Value) {
-            $candidate
-        }
-    }
-}
-
 function Find-ReviewButton {
     param([System.Windows.Automation.AutomationElement]$Main, [int]$ProcessId)
     $button = Find-Control $Main 'Approve and start'
@@ -48,13 +93,6 @@ function Find-ReviewButton {
         $button = Find-Control $window 'Approve and start'
         if ($button) { return $button }
     }
-}
-
-function Set-ControlValue {
-    param([System.Windows.Automation.AutomationElement]$Element, [string]$Value)
-    $pattern = $Element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    $pattern.SetValue($Value)
-    if ($pattern.Current.Value -ne $Value) { throw 'The value did not reach the application control.' }
 }
 
 function Invoke-Button {
@@ -122,15 +160,15 @@ try {
     }
     $defaultFolder = Join-Path $env:USERPROFILE 'Downloads'
     $folder = Wait-Until 'download folder field is accessible' 20 {
-        $named = Find-Control $main 'Download folder'
-        if ($named) { $named } else { Find-EditableValue $main $defaultFolder | Select-Object -First 1 }
+        $edit = [WinFormsFields]::Find($app.MainWindowHandle, $defaultFolder, $false)
+        if ($edit -ne [IntPtr]::Zero) { $edit }
     }
-    Set-ControlValue $folder $destination
+    [WinFormsFields]::Set($folder, $destination)
     $links = Wait-Until 'video links field is accessible' 20 {
-        $named = Find-Control $main 'Video links'
-        if ($named) { $named } else { Find-EditableValue $main '' | Select-Object -First 1 }
+        $edit = [WinFormsFields]::Find($app.MainWindowHandle, '', $true)
+        if ($edit -ne [IntPtr]::Zero) { $edit }
     }
-    Set-ControlValue $links $url
+    [WinFormsFields]::Set($links, $url)
     $review = Wait-Until 'startup tool check enables link review' 840 {
         $control = Find-Control $main 'Review links'
         if ($control -and $control.Current.IsEnabled) { $control }
@@ -154,7 +192,7 @@ try {
     while ($parent -and $parent.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) {
         $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($parent)
     }
-    if (!$parent -or !(Find-EditableValue $parent $destination)) {
+    if (!$parent -or [WinFormsFields]::Find([IntPtr]$parent.Current.NativeWindowHandle, $destination, $false) -eq [IntPtr]::Zero) {
         throw 'The review screen did not carry over the selected destination.'
     }
     Invoke-Button $approve
