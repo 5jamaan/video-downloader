@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="Settings">Settings</title>
+    <link rel="stylesheet" href="activity.css">
+    <script defer src="translations.js"></script>
+    <script defer src="language.js"></script>
+    <script defer src="options.js"></script>
+</head>
+<body>
+    <main>
+        <h1 data-i18n="Settings">Settings</h1>
+        <form id="settings">
+            <label for="language" data-i18n="Language">Language</label>
+            <select id="language">
+                <option value="en">English</option>
+                <option value="tr">Türkçe</option>
+            </select>
+            <button id="save" type="submit" data-i18n="Save" disabled>Save</button>
+        </form>
+        <p id="status" role="status"></p>
+        <button id="test" type="button" data-i18n="Test desktop connection" disabled>Test desktop connection</button>
+        <p id="connection" role="status"></p>
+    </main>
+</body>
+</html>

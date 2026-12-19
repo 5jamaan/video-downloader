@@ -1,0 +1,17 @@
+:root {
+    color-scheme: dark;
+    background: #111822;
+    color: #eef4fa;
+    font: 16px/1.5 system-ui, sans-serif;
+}
+
+main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+h1 { margin-bottom: .35rem; }
+p, time { color: #a2b5ca; }
+ol { list-style: none; padding: 0; }
+li { margin-top: .5rem; border: 1px solid #334559; border-radius: .5rem; padding: .8rem 1rem; background: #1a2431; }
+li strong { display: block; overflow-wrap: anywhere; }
+li p { margin: .25rem 0 0; }
+li[data-status="error"] { border-color: #a45044; }
+li[data-status="approval"], li[data-status="review"] { border-color: #a37540; }
+time { display: block; font-size: .85rem; }

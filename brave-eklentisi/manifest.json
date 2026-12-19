@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Video Downloader",
+  "version": "1.5.0",
+  "description": "Send videos and playlists from your browser to Video Downloader for Windows.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAregj3o1fLKIZsuFChZdUC+MeANNHjE20Qqg412Ola1GCD5O7ceHk6RC0VL7UUIYed8s+q7FOKlu/m0ufXy5X18OBXo5d8lh/FZ7oKsmaAw7JUkdiuKIVuP1AIj6oH0sXJxIcDA1x1I6eyyx8I7UrhcvEeUqVFVC+8cXF3wYyhbdObGuByLz8peNkR1HI0/wKqvhaonbVS33/Ja4dsaxbZrOgUEoFkq2z8MXucOOTeZGoWvCqdTVJ2ptvyJuTKIhsLqLLIjueCxBGhFGHltrGAt7w46IR6jpNNz5/59S9RALbvw5OY8BpTj3c7CbtzM4c3qH5DtvBeuShbMxtmSKTBQIDAQAB",
+  "permissions": ["activeTab", "contextMenus", "nativeMessaging", "notifications", "scripting", "storage"],
+  "optional_permissions": ["cookies"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "action": { "default_title": "Video Downloader · Send the video on this page" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "background": { "service_worker": "background.js" }
+}
