@@ -12,7 +12,19 @@ public static class WinFormsFields
     [DllImport("user32.dll")]
     private static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr context);
     [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumProc callback, IntPtr context);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
+    [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
@@ -58,6 +70,41 @@ public static class WinFormsFields
             result == IntPtr.Zero || Read(window) != value)
             throw new InvalidOperationException("The value did not reach the WinForms edit control.");
     }
+
+    public static IntPtr FindWindow(int processId, string caption)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr window, IntPtr context) {
+            int owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != processId || !IsWindowVisible(window) || Read(window) != caption)
+                return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static IntPtr FindButton(IntPtr parent, string caption)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(parent, delegate(IntPtr window, IntPtr context) {
+            if (!IsWindowVisible(window) || Read(window) != caption)
+                return true;
+            if (IsWindowEnabled(window))
+                found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static void Click(IntPtr button)
+    {
+        // BN_CLICKED is the same command notification the native button sends to its parent.
+        if (!IsWindowEnabled(button) ||
+            !PostMessage(GetParent(button), 0x0111, (IntPtr)(GetDlgCtrlID(button) & 0xFFFF), button))
+            throw new InvalidOperationException("Could not invoke the application button.");
+    }
 }
 '@
 
@@ -73,31 +120,6 @@ function Wait-Until {
         Start-Sleep -Seconds 1
     } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
     throw "Timed out waiting for $Description."
-}
-
-function Find-Control {
-    param([System.Windows.Automation.AutomationElement]$Root, [string]$Name)
-    $match = New-Object System.Windows.Automation.PropertyCondition (
-        [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-    $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $match)
-}
-
-function Find-ReviewButton {
-    param([System.Windows.Automation.AutomationElement]$Main, [int]$ProcessId)
-    $button = Find-Control $Main 'Approve and start'
-    if ($button) { return $button }
-    $match = New-Object System.Windows.Automation.PropertyCondition (
-        [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ProcessId)
-    $desktop = [System.Windows.Automation.AutomationElement]::RootElement
-    foreach ($window in $desktop.FindAll([System.Windows.Automation.TreeScope]::Children, $match)) {
-        $button = Find-Control $window 'Approve and start'
-        if ($button) { return $button }
-    }
-}
-
-function Invoke-Button {
-    param([System.Windows.Automation.AutomationElement]$Element)
-    $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
 $os = Get-CimInstance Win32_OperatingSystem
@@ -170,8 +192,8 @@ try {
     }
     [WinFormsFields]::Set($links, $url)
     $review = Wait-Until 'startup tool check enables link review' 840 {
-        $control = Find-Control $main 'Review links'
-        if ($control -and $control.Current.IsEnabled) { $control }
+        $button = [WinFormsFields]::FindButton($app.MainWindowHandle, 'Review links')
+        if ($button -ne [IntPtr]::Zero) { $button }
     }
     $ytDlp = Join-Path $appDir 'tools\yt-dlp.exe'
     if (!(Test-Path -LiteralPath $ytDlp)) { throw 'Startup did not install a managed yt-dlp.' }
@@ -186,16 +208,19 @@ try {
         Write-Warning 'The first-run check did not provision both optional FFmpeg tools.'
     }
 
-    Invoke-Button $review
-    $approve = Wait-Until 'review dialog opens' 40 { Find-ReviewButton $main $app.Id }
-    $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($approve)
-    while ($parent -and $parent.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window) {
-        $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($parent)
+    [WinFormsFields]::Click($review)
+    $reviewWindow = Wait-Until 'review dialog opens' 40 {
+        $window = [WinFormsFields]::FindWindow($app.Id, 'Approve download')
+        if ($window -ne [IntPtr]::Zero) { $window }
     }
-    if (!$parent -or [WinFormsFields]::Find([IntPtr]$parent.Current.NativeWindowHandle, $destination, $false) -eq [IntPtr]::Zero) {
+    if ([WinFormsFields]::Find($reviewWindow, $destination, $false) -eq [IntPtr]::Zero) {
         throw 'The review screen did not carry over the selected destination.'
     }
-    Invoke-Button $approve
+    $approve = Wait-Until 'approve and start button is ready' 30 {
+        $button = [WinFormsFields]::FindButton($reviewWindow, 'Approve and start')
+        if ($button -ne [IntPtr]::Zero) { $button }
+    }
+    [WinFormsFields]::Click($approve)
 
     $queuePath = Join-Path $profileDir 'kuyruk.json'
     $job = Wait-Until 'first download is recorded as complete' 150 {
